@@ -17,7 +17,7 @@ app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 
 HF_TOKEN = os.getenv("HF_TOKEN")
 
-SPACE_ID = "fashn-ai/fashn-vton-1.5"
+SPACE_ID = "yisol/IDM-VTON"
 
 GENERATED_FOLDER = os.path.join(
     app.static_folder, "generated"
@@ -31,13 +31,13 @@ def home():
     return render_template("virtual_try_on.html")
 
 
-# Validate and temporarily save uploaded images
 def save_uploaded_image(uploaded_file):
 
     image = Image.open(uploaded_file.stream)
     image.verify()
 
     uploaded_file.stream.seek(0)
+
     image = Image.open(uploaded_file.stream)
 
     if image.format not in ["JPEG", "PNG"]:
@@ -50,6 +50,7 @@ def save_uploaded_image(uploaded_file):
         suffix=extension
     )
 
+    uploaded_file.stream.seek(0)
     temp_file.write(uploaded_file.read())
     temp_file.close()
 
@@ -62,21 +63,10 @@ def try_on():
     person = request.files.get("person_photo")
     clothing = request.files.get("clothing_photo")
 
-    # Get selected clothing category
-    category = request.form.get("category", "tops")
-
-    # Validate uploaded images
     if not person or not clothing:
         return jsonify({
             "success": False,
             "error": "Please upload both images."
-        }), 400
-
-    # Validate clothing category
-    if category not in ["tops", "bottoms", "one-pieces"]:
-        return jsonify({
-            "success": False,
-            "error": "Invalid clothing category."
         }), 400
 
     person_path = None
@@ -88,49 +78,56 @@ def try_on():
         person_path = save_uploaded_image(person)
         clothing_path = save_uploaded_image(clothing)
 
-        # Connect to Hugging Face
+        # Connect to IDM-VTON
         client = Client(
             SPACE_ID,
             token=HF_TOKEN if HF_TOKEN else None
         )
 
+        # IDM-VTON person image format
+        person_image_data = {
+            "background": handle_file(person_path),
+            "layers": [],
+            "composite": None
+        }
+
         # Generate virtual try-on result
         result = client.predict(
 
-            person_image=handle_file(person_path),
+            person_image_data,
 
-            garment_image=handle_file(clothing_path),
+            handle_file(clothing_path),
 
-            category=category,
+            "a top",
 
-            garment_photo_type="flat-lay",
+            True,
 
-            num_timesteps=50,
+            False,
 
-            guidance_scale=1.5,
+            30,
 
-            seed=42,
+            42,
 
-            segmentation_free=True,
-
-            api_name="/try_on"
+            api_name="/tryon"
 
         )
 
         # Extract generated image
-        if isinstance(result, (list, tuple)):
-            result = result[0]
+        generated_image = result[0]
 
-        if isinstance(result, dict):
-            result = result.get("path") or result.get("url")
+        if isinstance(generated_image, dict):
+            generated_image = (
+                generated_image.get("path")
+                or generated_image.get("url")
+            )
 
-        if not result:
+        if not generated_image:
             raise Exception("No generated image was returned.")
 
-        # Handle generated image
-        if isinstance(result, str) and result.startswith("http"):
+        # Save generated image
+        if isinstance(generated_image, str) and generated_image.startswith("http"):
 
-            result_url = result
+            result_url = generated_image
 
         else:
 
@@ -141,7 +138,10 @@ def try_on():
                 filename
             )
 
-            shutil.copyfile(result, destination)
+            shutil.copyfile(
+                generated_image,
+                destination
+            )
 
             result_url = f"/static/generated/{filename}"
 
@@ -161,6 +161,13 @@ def try_on():
 
         print("VIRTUAL TRY-ON ERROR:", repr(error))
 
+        if "Queue is full" in str(error):
+
+            return jsonify({
+                "success": False,
+                "error": "The AI server is currently busy. Please try again later."
+            }), 503
+
         return jsonify({
             "success": False,
             "error": "Virtual try-on failed. Please try again."
@@ -177,6 +184,7 @@ def try_on():
 
 if __name__ == "__main__":
     app.run(debug=True)
+
 
 
 
