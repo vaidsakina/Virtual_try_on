@@ -1,12 +1,12 @@
 import os
-import time
-import base64
-import io
-import requests
+import uuid
+import shutil
+import tempfile
 
 from flask import Flask, request, jsonify, render_template
 from dotenv import load_dotenv
 from PIL import Image
+from gradio_client import Client, handle_file
 
 load_dotenv()
 
@@ -14,12 +14,15 @@ app = Flask(__name__)
 
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 
-API_KEY = os.getenv("GEMINI_API_KEY")
+HF_TOKEN = os.getenv("HF_TOKEN")
 
-RUN_URL = "https://api.fashn.ai/v1/run"
-STATUS_URL = "https://api.fashn.ai/v1/status/"
+SPACE_ID = "fashn-ai/fashn-vton-1.5"
 
-ALLOWED_FORMATS = {"JPEG", "PNG"}
+GENERATED_FOLDER = os.path.join(
+    app.static_folder, "generated"
+)
+
+os.makedirs(GENERATED_FOLDER, exist_ok=True)
 
 
 @app.route("/")
@@ -27,37 +30,33 @@ def home():
     return render_template("virtual_try_on.html")
 
 
-def image_to_data_uri(file):
-    image = Image.open(file.stream)
+def save_uploaded_image(uploaded_file):
+    """Validate an uploaded image and save it temporarily."""
+
+    image = Image.open(uploaded_file.stream)
     image.verify()
 
-    file.stream.seek(0)
-    image = Image.open(file.stream)
+    uploaded_file.stream.seek(0)
+    image = Image.open(uploaded_file.stream)
 
-    if image.format not in ALLOWED_FORMATS:
+    if image.format not in ["JPEG", "PNG"]:
         raise ValueError("Only JPG and PNG images are allowed.")
 
-    file.stream.seek(0)
-    image_bytes = file.read()
+    extension = ".jpg" if image.format == "JPEG" else ".png"
 
-    encoded = base64.b64encode(image_bytes).decode("utf-8")
-
-    mime_type = (
-        "image/jpeg" if image.format == "JPEG"
-        else "image/png"
+    temp_file = tempfile.NamedTemporaryFile(
+        delete=False,
+        suffix=extension
     )
 
-    return f"data:{mime_type};base64,{encoded}"
+    temp_file.write(uploaded_file.read())
+    temp_file.close()
+
+    return temp_file.name
 
 
 @app.route("/api/try-on", methods=["POST"])
 def try_on():
-
-    if not API_KEY:
-        return jsonify({
-            "success": False,
-            "error": "API key is not configured."
-        }), 500
 
     person = request.files.get("person_photo")
     clothing = request.files.get("clothing_photo")
@@ -68,83 +67,60 @@ def try_on():
             "error": "Please upload both images."
         }), 400
 
-    if person.content_length and person.content_length > 6 * 1024 * 1024:
-        return jsonify({"success": False, "error": "Person image is too large."}), 400
-
-    if clothing.content_length and clothing.content_length > 6 * 1024 * 1024:
-        return jsonify({"success": False, "error": "Clothing image is too large."}), 400
+    person_path = None
+    clothing_path = None
 
     try:
-        person_data = image_to_data_uri(person)
-        clothing_data = image_to_data_uri(clothing)
+        person_path = save_uploaded_image(person)
+        clothing_path = save_uploaded_image(clothing)
 
-        payload = {
-            "model_name": "tryon-v1.6",
-            "inputs": {
-                "model_image": person_data,
-                "garment_image": clothing_data,
-                "category": "auto",
-                "mode": "balanced",
-                "output_format": "jpeg",
-                "num_samples": 1,
-                "return_base64": False,
-                "moderation_level": "conservative"
-            }
-        }
-
-        headers = {
-            "Authorization": f"Bearer {API_KEY}",
-            "Content-Type": "application/json"
-        }
-
-        response = requests.post(
-            RUN_URL,
-            json=payload,
-            headers=headers,
-            timeout=60
+        # Connect to Hugging Face Space
+        client = Client(
+            SPACE_ID,
+            token=HF_TOKEN if HF_TOKEN else None
         )
 
-        response.raise_for_status()
-        result = response.json()
+        # Run Virtual Try-On
+        result = client.predict(
+            person_image=handle_file(person_path),
+            garment_image=handle_file(clothing_path),
+            category="tops",
+            garment_photo_type="flat-lay",
+            num_timesteps=50,
+            guidance_scale=1.5,
+            seed=42,
+            segmentation_free=True,
+            api_name="/try_on"
+        )
 
-        prediction_id = result.get("id")
+        # Extract generated image
+        if isinstance(result, (list, tuple)):
+            result = result[0]
 
-        if not prediction_id:
-            raise Exception("AI service did not return a prediction ID.")
+        if isinstance(result, dict):
+            result = result.get("path") or result.get("url")
 
-        # Check prediction status
-        for _ in range(30):
+        if not result:
+            raise Exception("No generated image was returned.")
 
-            status_response = requests.get(
-                STATUS_URL + prediction_id,
-                headers=headers,
-                timeout=30
+        # Keep remote URLs directly
+        if isinstance(result, str) and result.startswith("http"):
+            result_url = result
+        else:
+            # Copy generated image into Flask static folder
+            filename = f"{uuid.uuid4().hex}.png"
+            destination = os.path.join(
+                GENERATED_FOLDER, filename
             )
 
-            status_response.raise_for_status()
-            status_data = status_response.json()
+            shutil.copyfile(result, destination)
 
-            status = status_data.get("status")
+            result_url = f"/static/generated/{filename}"
 
-            if status == "completed":
-                output = status_data.get("output")
-
-                if not output:
-                    raise Exception("No generated image was returned.")
-
-                return jsonify({
-                    "success": True,
-                    "result_url": output[0]
-                })
-
-            if status in ["failed", "error"]:
-                raise Exception(
-                    status_data.get("error", "AI generation failed.")
-                )
-
-            time.sleep(2)
-
-        raise Exception("Generation timed out. Please try again.")
+        return jsonify({
+            "success": True,
+            "result_url": result_url
+        })
 
     except ValueError as error:
         return jsonify({
@@ -152,20 +128,21 @@ def try_on():
             "error": str(error)
         }), 400
 
-    except requests.RequestException:
-        return jsonify({
-            "success": False,
-            "error": "Could not connect to the AI service."
-        }), 502
-
     except Exception as error:
-        print("ERROR:", error)
+        print("VIRTUAL TRY-ON ERROR:", repr(error))
 
         return jsonify({
             "success": False,
-            "error": str(error)
+            "error": "Virtual try-on failed. Please try again."
         }), 500
+
+    finally:
+        # Delete temporary uploaded files
+        for path in [person_path, clothing_path]:
+            if path and os.path.exists(path):
+                os.remove(path)
 
 
 if __name__ == "__main__":
     app.run(debug=True)
+
