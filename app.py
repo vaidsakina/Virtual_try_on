@@ -1,3 +1,4 @@
+
 import os
 import uuid
 import shutil
@@ -30,24 +31,19 @@ def home():
     return render_template("virtual_try_on.html")
 
 
+# Validate and temporarily save uploaded images
 def save_uploaded_image(uploaded_file):
 
     image = Image.open(uploaded_file.stream)
-
     image.verify()
 
     uploaded_file.stream.seek(0)
-
     image = Image.open(uploaded_file.stream)
 
     if image.format not in ["JPEG", "PNG"]:
-        raise ValueError(
-            "Only JPG and PNG images are allowed."
-        )
+        raise ValueError("Only JPG and PNG images are allowed.")
 
-    extension = (
-        ".jpg" if image.format == "JPEG" else ".png"
-    )
+    extension = ".jpg" if image.format == "JPEG" else ".png"
 
     temp_file = tempfile.NamedTemporaryFile(
         delete=False,
@@ -55,7 +51,6 @@ def save_uploaded_image(uploaded_file):
     )
 
     temp_file.write(uploaded_file.read())
-
     temp_file.close()
 
     return temp_file.name
@@ -65,37 +60,32 @@ def save_uploaded_image(uploaded_file):
 def try_on():
 
     person = request.files.get("person_photo")
-
     clothing = request.files.get("clothing_photo")
 
+    # Get selected clothing category
     category = request.form.get("category", "tops")
 
+    # Validate uploaded images
     if not person or not clothing:
-
         return jsonify({
             "success": False,
             "error": "Please upload both images."
         }), 400
 
-    if category not in [
-        "tops",
-        "bottoms",
-        "one-pieces"
-    ]:
-
+    # Validate clothing category
+    if category not in ["tops", "bottoms", "one-pieces"]:
         return jsonify({
             "success": False,
             "error": "Invalid clothing category."
         }), 400
 
     person_path = None
-
     clothing_path = None
 
     try:
 
+        # Save uploaded images temporarily
         person_path = save_uploaded_image(person)
-
         clothing_path = save_uploaded_image(clothing)
 
         # Connect to Hugging Face
@@ -104,7 +94,7 @@ def try_on():
             token=HF_TOKEN if HF_TOKEN else None
         )
 
-        # Run Virtual Try-On
+        # Generate virtual try-on result
         result = client.predict(
 
             person_image=handle_file(person_path),
@@ -129,21 +119,13 @@ def try_on():
 
         # Extract generated image
         if isinstance(result, (list, tuple)):
-
             result = result[0]
 
         if isinstance(result, dict):
-
-            result = (
-                result.get("path")
-                or result.get("url")
-            )
+            result = result.get("path") or result.get("url")
 
         if not result:
-
-            raise Exception(
-                "No generated image was returned."
-            )
+            raise Exception("No generated image was returned.")
 
         # Handle generated image
         if isinstance(result, str) and result.startswith("http"):
@@ -159,63 +141,42 @@ def try_on():
                 filename
             )
 
-            shutil.copyfile(
-                result,
-                destination
-            )
+            shutil.copyfile(result, destination)
 
-            result_url = (
-                f"/static/generated/{filename}"
-            )
+            result_url = f"/static/generated/{filename}"
 
         return jsonify({
-
             "success": True,
-
             "result_url": result_url
-
         })
-
 
     except ValueError as error:
 
         return jsonify({
-
             "success": False,
-
             "error": str(error)
-
         }), 400
-
 
     except Exception as error:
 
-        print(
-            "VIRTUAL TRY-ON ERROR:",
-            repr(error)
-        )
+        print("VIRTUAL TRY-ON ERROR:", repr(error))
 
         return jsonify({
-
             "success": False,
-
             "error": "Virtual try-on failed. Please try again."
-
         }), 500
-
 
     finally:
 
-        # Remove temporary uploaded images
+        # Delete temporary uploaded images
         for path in [person_path, clothing_path]:
 
             if path and os.path.exists(path):
-
                 os.remove(path)
 
 
 if __name__ == "__main__":
-
     app.run(debug=True)
+
 
 
