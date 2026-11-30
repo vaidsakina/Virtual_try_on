@@ -8,406 +8,527 @@
     <title>AI Virtual Try-On</title>
 
     <link rel="stylesheet"
-      href="{{ url_for('static', filename='virtual_try_on.css') }}">
+          href="{{ url_for('static', filename='virtual_try_on.css') }}">
 </head>
 
 <body>
 
-    <!-- Navigation Bar -->
+    <!-- NAVIGATION -->
     <header class="navbar">
 
         <div class="logo">
-            VIRTUAL <span>TRY-ON</span>
+            VIRTUAL<span>FIT</span>
         </div>
 
         <nav>
             <a href="#home">Home</a>
-            <a href="#try-section">Try It On</a>
+            <a href="#try-on">Try On</a>
         </nav>
 
     </header>
 
 
-    <main>
+    <!-- HERO -->
+    <section class="hero" id="home">
 
-        <!-- Hero Section -->
-        <section class="hero" id="home">
+        <div class="hero-content">
 
-            <div class="hero-content">
+            <p class="tagline">
+                AI POWERED FASHION EXPERIENCE
+            </p>
 
-                <span class="tagline">YOUR STYLE, REIMAGINED</span>
+            <h1>
+                Try Before You <span>Wear.</span>
+            </h1>
 
-                <h1>
-                    Discover Your
-                    <span>Perfect Look.</span>
-                </h1>
+            <p class="hero-description">
+                Experience the future of fashion with AI-powered
+                virtual try-on. Upload your photograph, choose
+                your favourite outfit and see how it looks on you.
+            </p>
 
-                <p class="hero-description">
-                    Experience the future of fashion with our
-                    AI-powered Virtual Try-On. Simply upload your
-                    photo, choose an outfit you love, and see how
-                    it looks on you in seconds.
+            <a href="#try-on" class="try-btn">
+                Try It Now <span>→</span>
+            </a>
+
+            <p class="hero-note">
+                Your virtual fashion experience starts here.
+            </p>
+
+        </div>
+
+        <div class="hero-img">
+            <img
+                src="https://images.unsplash.com/photo-1539109136881-3be0616acf4b?w=800"
+                alt="Fashion model"
+            >
+        </div>
+
+    </section>
+
+
+    <!-- TRY-ON SECTION -->
+    <section class="try-section" id="try-on">
+
+        <div class="section-heading">
+
+            <p class="tagline">
+                YOUR PERSONAL AI STYLIST
+            </p>
+
+            <h2>Virtual Try-On Studio</h2>
+
+            <p>
+                Upload your photo and a garment image.
+                Select the category and let AI create your virtual look.
+            </p>
+
+        </div>
+
+
+        <div class="try-on-container">
+
+            <!-- PERSON UPLOAD -->
+            <div class="upload-card">
+
+                <span class="step-number">01</span>
+
+                <div class="upload-icon">👤</div>
+
+                <h3>Your Photo</h3>
+
+                <p>
+                    Upload a clear, full-body photograph.
                 </p>
-
-                <a href="#try-section" class="try-btn">
-                    Try It On <span>→</span>
-                </a>
-
-                <p class="hero-note">
-                    Your style. Your choice. Your virtual fitting room.
-                </p>
-
-            </div>
-
-
-            <div class="hero-img">
 
                 <img
-                    src="https://cdn.platform.next/common/items/default/default/itemimages/3_4Ratio/product/lge/B00045s.jpg?im=Resize,width=750"
-                    alt="Fashion outfit inspiration"
+                    id="personPreview"
+                    class="image-preview"
+                    alt="Person preview"
+                >
+
+                <label for="personPhoto" class="upload-label">
+                    Upload Photo
+                </label>
+
+                <input
+                    type="file"
+                    id="personPhoto"
+                    class="file-input"
+                    accept="image/jpeg,image/png"
                 >
 
             </div>
 
-        </section>
 
+            <!-- GARMENT UPLOAD -->
+            <div class="upload-card">
 
+                <span class="step-number">02</span>
 
-        <!-- Virtual Try-On Workspace -->
-        <section class="try-section" id="try-section">
+                <div class="upload-icon">👕</div>
 
-            <div class="section-heading">
-
-                <span class="tagline">THE VIRTUAL FITTING ROOM</span>
-
-                <h2>Your Virtual Try-On Studio</h2>
+                <h3>Garment Photo</h3>
 
                 <p>
-                    Upload your photo, select an outfit,
-                    and let AI create your new look.
+                    Upload one clear clothing image.
                 </p>
 
-            </div>
+                <img
+                    id="clothingPreview"
+                    class="image-preview"
+                    alt="Garment preview"
+                >
 
+                <label for="clothingPhoto" class="upload-label">
+                    Upload Garment
+                </label>
 
-            <div class="try-on-container">
-
-                <!-- Person Image Upload -->
-                <div class="upload-card">
-
-                    <span class="step-number">01</span>
-
-                    <div class="upload-icon">＋</div>
-
-                    <h3>Your Photo</h3>
-
-                    <p>Upload a clear picture of yourself.</p>
-
-                    <label for="person-photo" class="upload-label">
-                        Choose Photo
-                    </label>
-
-                    <input
-                        type="file"
-                        id="person-photo"
-                        accept="image/jpeg,image/png"
-                        class="file-input"
-                    >
-
-                    <img
-                        id="person-preview"
-                        alt="Person preview"
-                        style="display:none; width:100%; max-height:220px; object-fit:contain; margin-top:15px;"
-                    >
-                    <div class="category-selection" style="margin-top: 20px;">
-
-    <label for="category">Clothing Category</label>
-
-    <select id="category" name="category">
-        <option value="tops">Tops</option>
-        <option value="bottoms">Bottoms</option>
-        <option value="one-pieces">One-pieces</option>
-    </select>
-
-</div>
-
-                </div>
-
-
-
-                <!-- Clothing Image Upload -->
-                <div class="upload-card">
-
-                    <span class="step-number">02</span>
-
-                    <div class="upload-icon">＋</div>
-
-                    <h3>Your Outfit</h3>
-
-                    <p>Choose the clothing you want to try.</p>
-
-                    <label for="clothing-photo" class="upload-label">
-                        Choose Outfit
-                    </label>
-
-                    <input
-                        type="file"
-                        id="clothing-photo"
-                        accept="image/jpeg,image/png"
-                        class="file-input"
-                    >
-
-                    <img
-                        id="clothing-preview"
-                        alt="Clothing preview"
-                        style="display:none; width:100%; max-height:220px; object-fit:contain; margin-top:15px;"
-                    >
-
-                </div>
-
-
-
-                <!-- AI Generated Result -->
-                <div class="result-card">
-
-                    <span class="step-number">03</span>
-
-                    <div class="result-content">
-
-                        <div class="result-icon">✦</div>
-
-                        <h3>Your New Look</h3>
-
-                        <p id="result-message">
-                            Your AI-generated outfit
-                            will appear here.
-                        </p>
-
-                        <img
-                            id="result-image"
-                            alt="AI generated virtual try-on result"
-                            style="display:none; width:100%; max-height:300px; object-fit:contain; margin-top:15px;"
-                        >
-
-                    </div>
-
-                </div>
+                <input
+                    type="file"
+                    id="clothingPhoto"
+                    class="file-input"
+                    accept="image/jpeg,image/png"
+                >
 
             </div>
 
 
-            <!-- Generate Button -->
-            <div class="generate-area">
+            <!-- RESULT -->
+            <div class="result-card" id="resultCard">
 
-                <button type="button" class="generate-btn" id="generate-btn">
-                    Generate My Look <span>✦</span>
-                </button>
+                <div class="result-content" id="resultPlaceholder">
 
-                <p id="status-message" aria-live="polite">
-                    Upload both images to get started.
-                </p>
+                    <div class="result-icon">✨</div>
+
+                    <h3>AI Result</h3>
+
+                    <p>
+                        Your generated virtual look
+                        will appear here.
+                    </p>
+
+                </div>
+
+                <img
+                    id="resultImage"
+                    class="result-preview"
+                    alt="Generated virtual try-on result"
+                >
 
             </div>
 
-        </section>
-
-    </main>
+        </div>
 
 
+        <!-- CATEGORY SELECTOR -->
+        <div class="category-area">
 
-    <!-- Footer -->
+            <label for="category">
+                Select Garment Category
+            </label>
+
+            <select id="category">
+
+                <option value="tops">Tops</option>
+
+                <option value="bottoms">Bottoms</option>
+
+                <option value="one-pieces">
+                    One-pieces (Dresses / Jumpsuits)
+                </option>
+
+            </select>
+
+            <p>
+                Select the category matching your uploaded garment.
+                AI will inspect both images before generation.
+            </p>
+
+        </div>
+
+
+        <!-- GENERATE BUTTON -->
+        <div class="generate-area">
+
+            <button
+                type="button"
+                id="generateBtn"
+                class="generate-btn"
+            >
+                Generate Virtual Try-On ✨
+            </button>
+
+            <p>
+                Upload both images to generate your look.
+            </p>
+
+        </div>
+
+
+        <!-- LOADING -->
+        <div
+            id="loading"
+            class="loading"
+            aria-live="polite"
+        >
+
+            <div class="spinner"></div>
+
+            <h3>Creating Your Virtual Look...</h3>
+
+            <p>
+                AI is checking your images and generating
+                your outfit. Please wait.
+            </p>
+
+        </div>
+
+
+        <!-- MESSAGE -->
+        <div
+            id="message"
+            class="message"
+            role="alert"
+            aria-live="polite"
+        ></div>
+
+
+        <!-- DOWNLOAD -->
+        <div id="resultActions" class="result-actions">
+
+            <p id="resultDetails"></p>
+
+            <a
+                id="downloadBtn"
+                href="#"
+                download="virtual-try-on.png"
+                class="try-btn"
+            >
+                Download Your Result ↓
+            </a>
+
+        </div>
+
+    </section>
+
+
+    <!-- FOOTER -->
     <footer class="footer">
 
-        <p>Discover your style with AI. ✦</p>
+        <p>
+            © 2026 VirtualFit | AI-Powered Virtual Fashion Experience
+        </p>
 
     </footer>
 
 
-    <!-- JavaScript -->
+    <!-- JAVASCRIPT -->
     <script>
 
-        document.addEventListener("DOMContentLoaded", function () {
+        const personInput = document.getElementById("personPhoto");
+        const clothingInput = document.getElementById("clothingPhoto");
 
-            // Get HTML elements
-            const personInput = document.getElementById("person-photo");
-            const clothingInput = document.getElementById("clothing-photo");
-            const categoryInput = document.getElementById("category");
+        const personPreview = document.getElementById("personPreview");
+        const clothingPreview = document.getElementById("clothingPreview");
 
-            const personPreview = document.getElementById("person-preview");
-            const clothingPreview = document.getElementById("clothing-preview");
+        const resultImage = document.getElementById("resultImage");
+        const resultPlaceholder = document.getElementById("resultPlaceholder");
 
-            const generateButton = document.getElementById("generate-btn");
+        const categoryInput = document.getElementById("category");
+        const generateBtn = document.getElementById("generateBtn");
 
-            const resultImage = document.getElementById("result-image");
-            const resultMessage = document.getElementById("result-message");
+        const loading = document.getElementById("loading");
+        const message = document.getElementById("message");
 
-            const statusMessage = document.getElementById("status-message");
+        const resultActions = document.getElementById("resultActions");
+        const resultDetails = document.getElementById("resultDetails");
+        const downloadBtn = document.getElementById("downloadBtn");
 
 
-            // Preview uploaded images
-            function previewImage(input, previewElement) {
+        // ----------------------------------
+        // IMAGE PREVIEW
+        // ----------------------------------
 
-                const file = input.files[0];
+        function previewImage(input, preview) {
 
-                if (!file) {
-                    previewElement.style.display = "none";
-                    previewElement.removeAttribute("src");
-                    return;
+            const file = input.files[0];
+
+            if (!file) return;
+
+            if (!["image/jpeg", "image/png"].includes(file.type)) {
+
+                showMessage(
+                    "Please upload a JPG or PNG image.",
+                    false
+                );
+
+                input.value = "";
+                preview.removeAttribute("src");
+                preview.classList.remove("visible");
+
+                return;
+            }
+
+            if (file.size > 6 * 1024 * 1024) {
+
+                showMessage(
+                    "Each image must be smaller than 6 MB.",
+                    false
+                );
+
+                input.value = "";
+                preview.removeAttribute("src");
+                preview.classList.remove("visible");
+
+                return;
+            }
+
+            const reader = new FileReader();
+
+            reader.onload = function(event) {
+                preview.src = event.target.result;
+                preview.classList.add("visible");
+            };
+
+            reader.readAsDataURL(file);
+
+            clearMessage();
+            resetResult();
+        }
+
+
+        personInput.addEventListener("change", function() {
+            previewImage(personInput, personPreview);
+        });
+
+        clothingInput.addEventListener("change", function() {
+            previewImage(clothingInput, clothingPreview);
+        });
+
+
+        // ----------------------------------
+        // MESSAGE FUNCTIONS
+        // ----------------------------------
+
+        function showMessage(text, success) {
+
+            message.textContent = text;
+
+            message.className = success
+                ? "message success"
+                : "message error";
+        }
+
+        function clearMessage() {
+            message.textContent = "";
+            message.className = "message";
+        }
+
+
+        // ----------------------------------
+        // RESET RESULT
+        // ----------------------------------
+
+        function resetResult() {
+
+            resultImage.removeAttribute("src");
+            resultImage.classList.remove("visible");
+
+            resultPlaceholder.style.display = "block";
+
+            resultActions.classList.remove("visible");
+        }
+
+
+        // ----------------------------------
+        // GENERATE TRY-ON
+        // ----------------------------------
+
+        generateBtn.addEventListener("click", async function() {
+
+            clearMessage();
+            resetResult();
+
+            const personFile = personInput.files[0];
+            const clothingFile = clothingInput.files[0];
+
+            const category = categoryInput.value;
+
+            if (!personFile || !clothingFile) {
+
+                showMessage(
+                    "Please upload both your photo and garment photo.",
+                    false
+                );
+
+                return;
+            }
+
+            if (personFile.size + clothingFile.size > 12 * 1024 * 1024) {
+
+                showMessage(
+                    "Combined image size cannot exceed 12 MB.",
+                    false
+                );
+
+                return;
+            }
+
+            const formData = new FormData();
+
+            formData.append("person_photo", personFile);
+            formData.append("clothing_photo", clothingFile);
+            formData.append("category", category);
+
+            generateBtn.disabled = true;
+            generateBtn.textContent = "Processing...";
+
+            loading.classList.add("visible");
+
+            try {
+
+                const response = await fetch("/api/try-on", {
+                    method: "POST",
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (!response.ok || !data.success) {
+                    throw new Error(
+                        data.error || "Virtual try-on failed."
+                    );
                 }
 
-                if (!["image/jpeg", "image/png"].includes(file.type)) {
-                    alert("Please select a JPG or PNG image.");
-                    input.value = "";
-                    previewElement.style.display = "none";
-                    return;
-                }
+                const imageUrl = data.result_url;
 
-                const imageURL = URL.createObjectURL(file);
+                resultImage.onload = function() {
 
-                previewElement.src = imageURL;
-                previewElement.style.display = "block";
+                    resultPlaceholder.style.display = "none";
+
+                    resultImage.classList.add("visible");
+
+                    resultActions.classList.add("visible");
+
+                    resultDetails.textContent =
+                        "Category: " + data.category +
+                        " | Detected outfit: " +
+                        data.person_outfit_type;
+
+                    downloadBtn.href = imageUrl;
+
+                    downloadBtn.download =
+                        "virtual-try-on-" + data.category + ".png";
+
+                    showMessage(
+                        "Your virtual look has been generated successfully!",
+                        true
+                    );
+
+                    document.getElementById("resultCard")
+                        .scrollIntoView({
+                            behavior: "smooth",
+                            block: "center"
+                        });
+                };
+
+                resultImage.onerror = function() {
+
+                    showMessage(
+                        "The generated image could not be displayed.",
+                        false
+                    );
+                };
+
+                resultImage.src =
+                    imageUrl +
+                    (imageUrl.includes("?") ? "&" : "?") +
+                    "t=" + Date.now();
 
             }
 
+            catch (error) {
 
-            personInput.addEventListener("change", function () {
+                console.error("VIRTUAL TRY-ON ERROR:", error);
 
-                previewImage(personInput, personPreview);
+                showMessage(error.message, false);
 
-            });
+            }
 
+            finally {
 
-            clothingInput.addEventListener("change", function () {
+                loading.classList.remove("visible");
 
-                previewImage(clothingInput, clothingPreview);
+                generateBtn.disabled = false;
 
-            });
-
-
-
-            // Generate virtual try-on
-            generateButton.addEventListener("click", async function () {
-
-                const personFile = personInput.files[0];
-                const clothingFile = clothingInput.files[0];
-
-
-                // Validate uploads
-                if (!personFile || !clothingFile) {
-
-                    statusMessage.textContent =
-                        "Please upload both your photo and outfit.";
-
-                    return;
-
-                }
-
-
-                if (personFile.size > 6 * 1024 * 1024 ||
-                    clothingFile.size > 6 * 1024 * 1024) {
-
-                    statusMessage.textContent =
-                        "Each image must be smaller than 6 MB.";
-
-                    return;
-
-                }
-
-
-                // Prepare image data
-                const formData = new FormData();
-
-                formData.append("person_photo", personFile);
-                formData.append("clothing_photo", clothingFile);
-                formData.append("category", categoryInput.value);
-
-
-                try {
-
-                    // Loading state
-                    generateButton.disabled = true;
-
-                    generateButton.textContent = "Generating...";
-
-                    statusMessage.textContent =
-                        "AI is creating your new look. Please wait...";
-
-                    resultImage.style.display = "none";
-
-
-                    // Send request to Flask backend
-                    const response = await fetch("/api/try-on", {
-
-                        method: "POST",
-
-                        body: formData
-
-                    });
-
-
-                    const data = await response.json();
-
-
-                    if (!response.ok || !data.success) {
-
-                        throw new Error(
-                            data.error || "Something went wrong."
-                        );
-
-                    }
-
-
-                    // Display generated image
-                    resultImage.onload = function () {
-
-                        resultImage.style.display = "block";
-
-                    };
-
-                    resultImage.onerror = function () {
-
-                        resultMessage.textContent =
-                            "Image generated, but could not be displayed.";
-
-                    };
-
-                    resultImage.src = data.result_url;
-
-                    resultMessage.textContent =
-                        "Here is your AI-generated look!";
-
-
-                    statusMessage.textContent =
-                        "Your virtual try-on is ready!";
-
-
-                }
-
-                catch (error) {
-
-                    console.error("Virtual try-on error:", error);
-
-                    statusMessage.textContent = error.message;
-
-                }
-
-                finally {
-
-                    // Restore button
-                    generateButton.disabled = false;
-
-                    generateButton.innerHTML =
-                        'Generate My Look <span>✦</span>';
-
-                }
-
-            });
+                generateBtn.textContent =
+                    "Generate Virtual Try-On ✨";
+            }
 
         });
 
     </script>
 
 </body>
-
 </html>
-
