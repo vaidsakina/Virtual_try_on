@@ -536,7 +536,7 @@ def generate_with_leffa(person_path, clothing_path, category):
 
         client = Client(
             LEFFA_SPACE_ID,
-            hf_token=HF_TOKEN if HF_TOKEN else None,
+            token=HF_TOKEN if HF_TOKEN else None,
             verbose=False
         )
 
