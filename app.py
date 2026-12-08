@@ -15,14 +15,30 @@ app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 
 HF_TOKEN = os.getenv("HF_TOKEN")
-
-SPACE_ID = "yisol/IDM-VTON"
+SPACE_ID = os.getenv("SPACE_ID")
 
 GENERATED_FOLDER = os.path.join(
-    app.static_folder, "generated"
+    app.static_folder,
+    "generated"
 )
 
 os.makedirs(GENERATED_FOLDER, exist_ok=True)
+
+
+CATEGORIES = {
+    "Top": {
+        "Men": "men's top",
+        "Women": "women's top"
+    },
+    "Bottom": {
+        "Men": "men's trousers",
+        "Women": "women's trousers"
+    },
+    "One-piece": {
+        "Men": "men's one-piece outfit",
+        "Women": "women's one-piece outfit"
+    }
+}
 
 
 @app.route("/")
@@ -40,9 +56,13 @@ def save_uploaded_image(uploaded_file):
     image = Image.open(uploaded_file.stream)
 
     if image.format not in ["JPEG", "PNG"]:
-        raise ValueError("Only JPG and PNG images are allowed.")
+        raise ValueError(
+            "Only JPG and PNG images are allowed."
+        )
 
-    extension = ".jpg" if image.format == "JPEG" else ".png"
+    extension = (
+        ".jpg" if image.format == "JPEG" else ".png"
+    )
 
     temp_file = tempfile.NamedTemporaryFile(
         delete=False,
@@ -50,6 +70,7 @@ def save_uploaded_image(uploaded_file):
     )
 
     uploaded_file.stream.seek(0)
+
     temp_file.write(uploaded_file.read())
     temp_file.close()
 
@@ -62,56 +83,72 @@ def try_on():
     person = request.files.get("person_photo")
     clothing = request.files.get("clothing_photo")
 
+    category = request.form.get("category")
+    gender = request.form.get("gender")
+
     if not person or not clothing:
         return jsonify({
             "success": False,
             "error": "Please upload both images."
         }), 400
 
+    if category not in CATEGORIES:
+        return jsonify({
+            "success": False,
+            "error": "Please select a valid clothing category."
+        }), 400
+
+    if gender not in ["Men", "Women"]:
+        return jsonify({
+            "success": False,
+            "error": "Please select Men or Women."
+        }), 400
+
+    if not SPACE_ID:
+        return jsonify({
+            "success": False,
+            "error": "Hugging Face Space ID is missing in .env."
+        }), 500
+
     person_path = None
     clothing_path = None
 
     try:
 
-        # Save uploaded images temporarily
+        # Save uploaded images temporarily.
         person_path = save_uploaded_image(person)
         clothing_path = save_uploaded_image(clothing)
 
-        # Connect to IDM-VTON
+        # Connect to the duplicated IDM-VTON Space.
         client = Client(
             SPACE_ID,
             token=HF_TOKEN if HF_TOKEN else None
         )
 
-        # IDM-VTON person image format
+        # Prepare the person image for IDM-VTON.
         person_image_data = {
             "background": handle_file(person_path),
             "layers": [],
             "composite": None
         }
 
-        # Generate virtual try-on result
+        # Generate the garment description.
+        garment_description = CATEGORIES[category][gender]
+
+        # Call the modified Hugging Face Space.
         result = client.predict(
-
             person_image_data,
-
             handle_file(clothing_path),
-
-            "a top",
-
+            garment_description,
+            category,
             True,
-
             False,
-
             30,
-
             42,
-
             api_name="/tryon"
-
         )
 
-        # Extract generated image
+        # Extract the generated image.
         generated_image = result[0]
 
         if isinstance(generated_image, dict):
@@ -121,10 +158,15 @@ def try_on():
             )
 
         if not generated_image:
-            raise Exception("No generated image was returned.")
+            raise Exception(
+                "No generated image was returned."
+            )
 
-        # Save generated image
-        if isinstance(generated_image, str) and generated_image.startswith("http"):
+        # Save the result locally if Gradio returns a file path.
+        if (
+            isinstance(generated_image, str)
+            and generated_image.startswith("http")
+        ):
 
             result_url = generated_image
 
@@ -137,10 +179,14 @@ def try_on():
                 filename
             )
 
-            shutil.copyfile(
-                generated_image,
-                destination
-            )
+            if isinstance(generated_image, Image.Image):
+                generated_image.save(destination)
+
+            else:
+                shutil.copyfile(
+                    generated_image,
+                    destination
+                )
 
             result_url = f"/static/generated/{filename}"
 
@@ -160,21 +206,45 @@ def try_on():
 
         print("VIRTUAL TRY-ON ERROR:", repr(error))
 
-        if "Queue is full" in str(error):
+        error_text = str(error).lower()
 
-            return jsonify({
-                "success": False,
-                "error": "The AI server is currently busy. Please try again later."
-            }), 503
+        if "queue is full" in error_text:
+
+            message = (
+                "The AI server is currently busy. "
+                "Please try again later."
+            )
+
+            status_code = 503
+
+        elif (
+            "one-piece outfit" in error_text
+            or "one piece outfit" in error_text
+        ):
+
+            message = (
+                "Your photo appears to show a one-piece outfit. "
+                "Please upload a photo with separate top and bottom clothing."
+            )
+
+            status_code = 400
+
+        else:
+
+            message = (
+                "Virtual try-on failed. Please try again."
+            )
+
+            status_code = 500
 
         return jsonify({
             "success": False,
-            "error": "Virtual try-on failed. Please try again."
-        }), 500
+            "error": message
+        }), status_code
 
     finally:
 
-        # Delete temporary uploaded images
+        # Remove temporary uploaded images.
         for path in [person_path, clothing_path]:
 
             if path and os.path.exists(path):
@@ -183,7 +253,6 @@ def try_on():
 
 if __name__ == "__main__":
     app.run(debug=True)
-
 
 
 
