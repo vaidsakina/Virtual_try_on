@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 
@@ -9,7 +8,7 @@
     <title>AI Virtual Try-On</title>
 
     <link rel="stylesheet"
-      href="{{ url_for('static', filename='virtual_try_on.css') }}">
+        href="{{ url_for('static', filename='virtual_try_on.css') }}">
 </head>
 
 <body>
@@ -73,7 +72,6 @@
         </section>
 
 
-
         <!-- Virtual Try-On Workspace -->
         <section class="try-section" id="try-section">
 
@@ -91,7 +89,60 @@
             </div>
 
 
+            <!-- NEW: Category and Gender Selection -->
+            <div style="text-align:center; margin-bottom:35px;">
+
+                <div style="margin-bottom:20px;">
+
+                    <label for="category"
+                        style="font-weight:bold; margin-right:10px;">
+                        Clothing Category:
+                    </label>
+
+                    <select
+                        id="category"
+                        style="padding:12px 20px;
+                        border-radius:20px;
+                        border:1px solid #E4E0D8;
+                        background:#FFFFFF;
+                        color:#45352D;">
+
+                        <option value="Top">Top</option>
+                        <option value="Bottom">Bottom</option>
+                        <option value="One-piece">One-piece</option>
+
+                    </select>
+
+                </div>
+
+
+                <div>
+
+                    <label for="gender"
+                        style="font-weight:bold; margin-right:10px;">
+                        Model Category:
+                    </label>
+
+                    <select
+                        id="gender"
+                        style="padding:12px 20px;
+                        border-radius:20px;
+                        border:1px solid #E4E0D8;
+                        background:#FFFFFF;
+                        color:#45352D;">
+
+                        <option value="Women">Women</option>
+                        <option value="Men">Men</option>
+
+                    </select>
+
+                </div>
+
+            </div>
+
+
             <div class="try-on-container">
+
 
                 <!-- Person Image Upload -->
                 <div class="upload-card">
@@ -118,11 +169,12 @@
                     <img
                         id="person-preview"
                         alt="Person preview"
-                        style="display:none; width:100%; max-height:220px; object-fit:contain; margin-top:15px;"
+                        style="display:none; width:100%;
+                        max-height:220px; object-fit:contain;
+                        margin-top:15px;"
                     >
 
                 </div>
-
 
 
                 <!-- Clothing Image Upload -->
@@ -150,11 +202,12 @@
                     <img
                         id="clothing-preview"
                         alt="Clothing preview"
-                        style="display:none; width:100%; max-height:220px; object-fit:contain; margin-top:15px;"
+                        style="display:none; width:100%;
+                        max-height:220px; object-fit:contain;
+                        margin-top:15px;"
                     >
 
                 </div>
-
 
 
                 <!-- AI Generated Result -->
@@ -176,7 +229,9 @@
                         <img
                             id="result-image"
                             alt="AI generated virtual try-on result"
-                            style="display:none; width:100%; max-height:300px; object-fit:contain; margin-top:15px;"
+                            style="display:none; width:100%;
+                            max-height:300px; object-fit:contain;
+                            margin-top:15px;"
                         >
 
                     </div>
@@ -189,8 +244,13 @@
             <!-- Generate Button -->
             <div class="generate-area">
 
-                <button type="button" class="generate-btn" id="generate-btn">
+                <button
+                    type="button"
+                    class="generate-btn"
+                    id="generate-btn">
+
                     Generate My Look <span>✦</span>
+
                 </button>
 
                 <p id="status-message" aria-live="polite">
@@ -202,7 +262,6 @@
         </section>
 
     </main>
-
 
 
     <!-- Footer -->
@@ -219,18 +278,35 @@
         document.addEventListener("DOMContentLoaded", function () {
 
             // Get HTML elements
-            const personInput = document.getElementById("person-photo");
-            const clothingInput = document.getElementById("clothing-photo");
+            const personInput =
+                document.getElementById("person-photo");
 
-            const personPreview = document.getElementById("person-preview");
-            const clothingPreview = document.getElementById("clothing-preview");
+            const clothingInput =
+                document.getElementById("clothing-photo");
 
-            const generateButton = document.getElementById("generate-btn");
+            const personPreview =
+                document.getElementById("person-preview");
 
-            const resultImage = document.getElementById("result-image");
-            const resultMessage = document.getElementById("result-message");
+            const clothingPreview =
+                document.getElementById("clothing-preview");
 
-            const statusMessage = document.getElementById("status-message");
+            const categoryInput =
+                document.getElementById("category");
+
+            const genderInput =
+                document.getElementById("gender");
+
+            const generateButton =
+                document.getElementById("generate-btn");
+
+            const resultImage =
+                document.getElementById("result-image");
+
+            const resultMessage =
+                document.getElementById("result-message");
+
+            const statusMessage =
+                document.getElementById("status-message");
 
 
             // Preview uploaded images
@@ -239,21 +315,28 @@
                 const file = input.files[0];
 
                 if (!file) {
+
                     previewElement.style.display = "none";
                     previewElement.removeAttribute("src");
+
                     return;
                 }
 
                 if (!["image/jpeg", "image/png"].includes(file.type)) {
+
                     alert("Please select a JPG or PNG image.");
+
                     input.value = "";
+
                     previewElement.style.display = "none";
+
                     return;
                 }
 
                 const imageURL = URL.createObjectURL(file);
 
                 previewElement.src = imageURL;
+
                 previewElement.style.display = "block";
 
             }
@@ -273,123 +356,154 @@
             });
 
 
-
             // Generate virtual try-on
-            generateButton.addEventListener("click", async function () {
+            generateButton.addEventListener(
+                "click",
+                async function () {
 
-                const personFile = personInput.files[0];
-                const clothingFile = clothingInput.files[0];
+                    const personFile = personInput.files[0];
 
-
-                // Validate uploads
-                if (!personFile || !clothingFile) {
-
-                    statusMessage.textContent =
-                        "Please upload both your photo and outfit.";
-
-                    return;
-
-                }
+                    const clothingFile = clothingInput.files[0];
 
 
-                if (personFile.size > 6 * 1024 * 1024 ||
-                    clothingFile.size > 6 * 1024 * 1024) {
+                    // Validate uploads
+                    if (!personFile || !clothingFile) {
 
-                    statusMessage.textContent =
-                        "Each image must be smaller than 6 MB.";
+                        statusMessage.textContent =
+                            "Please upload both your photo and outfit.";
 
-                    return;
-
-                }
-
-
-                // Prepare image data
-                const formData = new FormData();
-
-                formData.append("person_photo", personFile);
-                formData.append("clothing_photo", clothingFile);
+                        return;
+                    }
 
 
-                try {
+                    if (
+                        personFile.size > 6 * 1024 * 1024 ||
+                        clothingFile.size > 6 * 1024 * 1024
+                    ) {
 
-                    // Loading state
-                    generateButton.disabled = true;
+                        statusMessage.textContent =
+                            "Each image must be smaller than 6 MB.";
 
-                    generateButton.textContent = "Generating...";
-
-                    statusMessage.textContent =
-                        "AI is creating your new look. Please wait...";
-
-                    resultImage.style.display = "none";
-
-
-                    // Send request to Flask backend
-                    const response = await fetch("/api/try-on", {
-
-                        method: "POST",
-
-                        body: formData
-
-                    });
+                        return;
+                    }
 
 
-                    const data = await response.json();
+                    // Prepare image data
+                    const formData = new FormData();
+
+                    formData.append("person_photo", personFile);
+
+                    formData.append("clothing_photo", clothingFile);
+
+                    // Send selected category and gender
+                    formData.append(
+                        "category",
+                        categoryInput.value
+                    );
+
+                    formData.append(
+                        "gender",
+                        genderInput.value
+                    );
 
 
-                    if (!response.ok || !data.success) {
+                    try {
 
-                        throw new Error(
-                            data.error || "Something went wrong."
+                        // Loading state
+                        generateButton.disabled = true;
+
+                        generateButton.textContent = "Generating...";
+
+                        statusMessage.textContent =
+                            "AI is creating your new look. Please wait...";
+
+                        resultImage.style.display = "none";
+
+                        resultMessage.textContent =
+                            "Generating your new look...";
+
+
+                        // Send request to Flask backend
+                        const response = await fetch(
+                            "/api/try-on",
+                            {
+                                method: "POST",
+                                body: formData
+                            }
                         );
+
+
+                        const data = await response.json();
+
+
+                        if (!response.ok || !data.success) {
+
+                            throw new Error(
+                                data.error || "Something went wrong."
+                            );
+
+                        }
+
+
+                        // Display generated image
+                        resultImage.onload = function () {
+
+                            resultImage.style.display = "block";
+
+                        };
+
+
+                        resultImage.onerror = function () {
+
+                            resultMessage.textContent =
+                                "Image generated, but could not be displayed.";
+
+                        };
+
+
+                        resultImage.src =
+                            data.result_url +
+                            (data.result_url.includes("?") ? "&" : "?") +
+                            "t=" + Date.now();
+
+                        resultMessage.textContent =
+                            "Here is your AI-generated look!";
+
+
+                        statusMessage.textContent =
+                            "Your virtual try-on is ready!";
 
                     }
 
 
-                    // Display generated image
-                    resultImage.onload = function () {
+                    catch (error) {
 
-                        resultImage.style.display = "block";
+                        console.error(
+                            "Virtual try-on error:",
+                            error
+                        );
 
-                    };
-
-                    resultImage.onerror = function () {
+                        statusMessage.textContent =
+                            error.message;
 
                         resultMessage.textContent =
-                            "Image generated, but could not be displayed.";
+                            "Unable to generate your look.";
 
-                    };
-
-                    resultImage.src = data.result_url;
-
-                    resultMessage.textContent =
-                        "Here is your AI-generated look!";
+                    }
 
 
-                    statusMessage.textContent =
-                        "Your virtual try-on is ready!";
+                    finally {
 
+                        // Restore button
+                        generateButton.disabled = false;
 
-                }
+                        generateButton.innerHTML =
+                            'Generate My Look <span>✦</span>';
 
-                catch (error) {
-
-                    console.error("Virtual try-on error:", error);
-
-                    statusMessage.textContent = error.message;
+                    }
 
                 }
-
-                finally {
-
-                    // Restore button
-                    generateButton.disabled = false;
-
-                    generateButton.innerHTML =
-                        'Generate My Look <span>✦</span>';
-
-                }
-
-            });
+            );
 
         });
 
@@ -398,4 +512,5 @@
 </body>
 
 </html>
+
 
