@@ -1,32 +1,47 @@
 import os
-import uuid
+import io
 import json
+import uuid
 import base64
-import tempfile
+import logging
+from pathlib import Path
+
 import requests
-
-from io import BytesIO
-
-from flask import Flask, request, jsonify, render_template
-from dotenv import load_dotenv
 from PIL import Image, UnidentifiedImageError
-from gradio_client import Client, handle_file
+from flask import Flask, request, jsonify, render_template, url_for
+from dotenv import load_dotenv
+
 from google import genai
 from google.genai import types
 
+from gradio_client import Client, handle_file
 
-# ==================================================
+
+# =========================================================
 # 1. CONFIGURATION
-# ==================================================
+# =========================================================
 
-load_dotenv()
+BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR / ".env")
 
 app = Flask(__name__)
 
 app.config["MAX_CONTENT_LENGTH"] = 12 * 1024 * 1024
 
+GENERATED_DIR = BASE_DIR / "static" / "generated"
+GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv(
+    "GEMINI_MODEL",
+    "gemini-3.5-flash-lite"
+)
+
+HF_TOKEN = os.getenv("HF_TOKEN", "").strip()
+
 IDM_SPACE_ID = os.getenv(
-    "IDM_SPACE_ID", "yisol/IDM-VTON"
+    "IDM_SPACE_ID",
+    "yisol/IDM-VTON"
 )
 
 LEFFA_SPACE_URL = os.getenv(
@@ -34,23 +49,11 @@ LEFFA_SPACE_URL = os.getenv(
     "https://monk7-vtryon-a.hf.space"
 ).rstrip("/")
 
-HF_TOKEN = os.getenv("HF_TOKEN")
+logging.basicConfig(level=logging.INFO)
+logger = logging.getLogger(__name__)
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
-
-GEMINI_MODEL = os.getenv(
-    "GEMINI_MODEL",
-    "gemini-2.5-flash-lite"
-)
-
-CONFIDENCE_THRESHOLD = 0.80
-
-GENERATED_FOLDER = os.path.join(
-    app.static_folder,
-    "generated"
-)
-
-os.makedirs(GENERATED_FOLDER, exist_ok=True)
+if not GEMINI_API_KEY:
+    logger.warning("GEMINI_API_KEY is missing.")
 
 gemini_client = (
     genai.Client(api_key=GEMINI_API_KEY)
@@ -58,268 +61,183 @@ gemini_client = (
 )
 
 
-# ==================================================
-# 2. CATEGORY SETTINGS
-# ==================================================
-
-CATEGORIES = {
-    "Top": {
-        "Men": "men's top",
-        "Women": "women's top"
-    },
-    "Bottom": {
-        "Men": "men's trousers",
-        "Women": "women's trousers"
-    },
-    "One-piece": {
-        "Men": "men's one-piece outfit",
-        "Women": "women's one-piece outfit"
-    }
-}
-
-PRODUCT_CATEGORY_MAP = {
-    "Top": "top",
-    "Bottom": "bottom",
-    "One-piece": "one_piece"
-}
-
-
-# ==================================================
-# 3. CUSTOM ERRORS
-# ==================================================
-
-class ValidationError(Exception):
-    pass
-
+# =========================================================
+# 2. CUSTOM ERRORS
+# =========================================================
 
 class ModelError(Exception):
     pass
 
 
-# ==================================================
-# 4. HOME PAGE
-# ==================================================
-
-@app.route("/")
-def home():
-    return render_template("virtual_try_on.html")
+class ValidationError(Exception):
+    pass
 
 
-# ==================================================
-# 5. SAVE AND VALIDATE UPLOADED IMAGES
-# ==================================================
+# =========================================================
+# 3. CATEGORY MAPPING
+# =========================================================
 
-def save_uploaded_image(uploaded_file):
+CATEGORY_MAP = {
+    "top": "top",
+    "bottom": "bottom",
+    "one-piece": "one_piece",
+    "one_piece": "one_piece"
+}
 
-    temp_path = None
+LEFFA_CATEGORY_MAP = {
+    "top": "upper",
+    "bottom": "lower",
+    "one_piece": "dress"
+}
+
+
+# =========================================================
+# 4. IMAGE UTILITIES
+# =========================================================
+
+def read_image(uploaded_file):
+    """
+    Reads an uploaded image and validates it.
+    Returns RGB image and JPEG bytes.
+    """
+
+    if not uploaded_file:
+        raise ValidationError("Please upload both images.")
 
     try:
-
         uploaded_file.stream.seek(0)
 
         image = Image.open(uploaded_file.stream)
-
-        if image.format not in ["JPEG", "PNG"]:
-            raise ValueError(
-                "Only JPG and PNG images are allowed."
-            )
-
         image.verify()
 
         uploaded_file.stream.seek(0)
 
-        image = Image.open(uploaded_file.stream)
+        image = Image.open(uploaded_file.stream).convert("RGB")
 
         if image.width < 64 or image.height < 64:
-            raise ValueError(
-                "Image is too small. Upload a clearer image."
+            raise ValidationError(
+                "Image resolution is too small. "
+                "Please upload a clearer image."
             )
 
         if image.width * image.height > 20_000_000:
-            raise ValueError(
-                "Image resolution is too large."
+            raise ValidationError(
+                "Image is too large. Please upload a smaller image."
             )
 
-        extension = (
-            ".jpg" if image.format == "JPEG" else ".png"
-        )
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", quality=92)
 
-        temp_file = tempfile.NamedTemporaryFile(
-            delete=False,
-            suffix=extension
-        )
+        return image, buffer.getvalue()
 
-        temp_path = temp_file.name
-
-        with temp_file:
-            uploaded_file.stream.seek(0)
-
-            while True:
-                chunk = uploaded_file.stream.read(1024 * 1024)
-
-                if not chunk:
-                    break
-
-                temp_file.write(chunk)
-
-        return temp_path
-
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError):
-
-        if temp_path and os.path.exists(temp_path):
-            os.remove(temp_path)
-
-        raise ValueError(
-            "Invalid image. Please upload a valid JPG or PNG."
-        )
-
-    except Exception:
-
-        if temp_path and os.path.exists(temp_path):
-            os.remove(temp_path)
-
+    except ValidationError:
         raise
 
-
-# ==================================================
-# 6. PREPARE IMAGES FOR GEMINI
-# ==================================================
-
-def prepare_image_for_gemini(image_path):
-
-    with Image.open(image_path) as image:
-
-        image = image.convert("RGB")
-        image.thumbnail((1200, 1200))
-
-        buffer = BytesIO()
-
-        image.save(
-            buffer,
-            format="JPEG",
-            quality=85
+    except (UnidentifiedImageError, OSError):
+        raise ValidationError(
+            "Invalid image. Please upload a JPG, PNG or WEBP image."
         )
 
-        return buffer.getvalue()
 
+# =========================================================
+# 5. GEMINI IMAGE ANALYSIS
+# =========================================================
 
-# ==================================================
-# 7. GEMINI IMAGE ANALYSIS
-# ==================================================
+def analyze_images(person_bytes, clothing_bytes):
+    """
+    Analyses the person's existing outfit and the product garment.
 
-def analyze_images(
-    person_path,
-    clothing_path,
-    selected_category
-):
+    Returns:
+    {
+        "person_outfit": "one_piece/separates/unclear",
+        "garment_type": "top/bottom/one_piece/unclear",
+        "person_confidence": 0.95,
+        "garment_confidence": 0.95,
+        "reason": "..."
+    }
+    """
 
     if not gemini_client:
-
-        raise ValidationError(
-            "Gemini API key is missing. "
-            "Please configure GEMINI_API_KEY."
+        raise ModelError(
+            "Gemini API key is missing. Check your GEMINI_API_KEY."
         )
 
-    person_bytes = prepare_image_for_gemini(
-        person_path
-    )
+    prompt = """
+You are an image classification system for a virtual try-on application.
 
-    clothing_bytes = prepare_image_for_gemini(
-        clothing_path
-    )
+You will receive TWO images.
 
-    prompt = f"""
-You are a strict image compatibility checker
-for an AI virtual try-on application.
-
-You receive two images.
-
-IMAGE 1: Person/model photograph.
-IMAGE 2: Product clothing photograph.
-
-USER SELECTED CATEGORY: {selected_category}
+IMAGE 1: PERSON PHOTO
+IMAGE 2: PRODUCT CLOTHING PHOTO
 
 Analyze both images independently.
 
-PERSON IMAGE CLASSIFICATION:
+PART A: PERSON PHOTO
 
-Classify the person's visible outfit as:
+Determine the clothing structure currently worn by the person.
 
-- one_piece:
-  Dress, jumpsuit, romper, or continuous one-piece garment.
+Choose exactly one:
 
-- separates:
-  Clearly separate upper-body and lower-body garments.
-  Examples: T-shirt with jeans, shirt with trousers,
-  top with skirt.
+- one_piece: The person is wearing a connected dress, gown,
+  jumpsuit, or another single connected garment covering
+  both upper and lower body.
 
-- unclear:
-  The outfit is cropped, hidden, ambiguous,
-  or cannot be reliably identified.
+- separates: The person is wearing separate upper and lower
+  clothing, such as a shirt with trousers, T-shirt with jeans,
+  or top with skirt.
 
-PRODUCT IMAGE CLASSIFICATION:
+- unclear: The person's outfit cannot be identified reliably.
 
-Classify the actual product garment as:
+Do not classify based on color or style.
+Look at the actual clothing structure.
 
-- top:
-  T-shirt, shirt, blouse, jacket, etc.
+PART B: PRODUCT PHOTO
 
-- bottom:
-  Trousers, jeans, shorts, skirt, etc.
+Identify the primary garment shown in the product image.
 
-- one_piece:
-  Dress, jumpsuit, romper, etc.
+Choose exactly one:
 
-- unclear:
-  Garment category cannot be identified.
+- top: Shirt, T-shirt, blouse, jacket, sweater, etc.
+- bottom: Trousers, jeans, shorts, skirt, etc.
+- one_piece: Dress, gown, jumpsuit, etc.
+- unclear: The garment cannot be identified reliably.
+
+Ignore accessories and background objects.
 
 IMPORTANT:
+If the garment is partially visible, ambiguous, or multiple
+garments are present, use unclear.
 
-1. Analyze the actual visible clothing.
-2. Never infer product category from user selection.
-3. A long shirt is not automatically a dress.
-4. A two-piece set is still separates.
-5. A dress remains one_piece even if it has a belt.
-6. Do not mistake a belt for a dress.
-7. If clothing is unclear, return unclear.
-8. Do not guess hidden clothing.
-9. Be conservative.
+Return ONLY valid JSON in this exact structure:
 
-Return only valid JSON in this structure:
-
-{{
-  "person_outfit_type": "separates",
+{
+  "person_outfit": "one_piece",
+  "garment_type": "top",
   "person_confidence": 0.95,
-  "product_category": "top",
-  "product_confidence": 0.95,
-  "reason": "Person wears separate top and trousers."
-}}
+  "garment_confidence": 0.95,
+  "reason": "Brief explanation"
+}
+
+Confidence must be a number between 0 and 1.
+Do not invent information.
 """
 
     try:
-
         response = gemini_client.models.generate_content(
-
             model=GEMINI_MODEL,
-
             contents=[
                 prompt,
-
+                "IMAGE 1: PERSON PHOTO",
                 types.Part.from_bytes(
                     data=person_bytes,
                     mime_type="image/jpeg"
                 ),
-
-                "IMAGE 1: PERSON PHOTO",
-
+                "IMAGE 2: PRODUCT PHOTO",
                 types.Part.from_bytes(
                     data=clothing_bytes,
                     mime_type="image/jpeg"
-                ),
-
-                "IMAGE 2: PRODUCT PHOTO"
+                )
             ],
-
             config=types.GenerateContentConfig(
                 temperature=0,
                 response_mime_type="application/json"
@@ -327,317 +245,237 @@ Return only valid JSON in this structure:
         )
 
         if not response.text:
-            raise ValueError("Empty Gemini response.")
-
-        analysis = json.loads(response.text)
-
-        print("GEMINI IMAGE ANALYSIS:", analysis)
-
-        return analysis
-
-    except Exception as error:
-
-        print("GEMINI ERROR:", repr(error))
-
-        raise ModelError(
-            "Image analysis is temporarily unavailable. "
-            "Please try again later."
-        )
-
-
-# ==================================================
-# 8. CHECK IMAGE COMPATIBILITY
-# ==================================================
-
-def check_compatibility(
-    analysis,
-    selected_category
-):
-
-    person_type = analysis.get(
-        "person_outfit_type"
-    )
-
-    product_type = analysis.get(
-        "product_category"
-    )
-
-    try:
-
-        person_confidence = float(
-            analysis.get("person_confidence", 0)
-        )
-
-        product_confidence = float(
-            analysis.get("product_confidence", 0)
-        )
-
-    except (TypeError, ValueError):
-
-        return False, "Image analysis was inconclusive."
-
-    # Reject unclear classifications.
-
-    if person_type not in ["one_piece", "separates"]:
-
-        return False, (
-            "We couldn't clearly identify the outfit "
-            "in your model photo. Please upload a clearer photo."
-        )
-
-    if product_type not in ["top", "bottom", "one_piece"]:
-
-        return False, (
-            "We couldn't identify the uploaded garment. "
-            "Please upload a clearer product image."
-        )
-
-    # Reject low-confidence predictions.
-
-    if (
-        person_confidence < CONFIDENCE_THRESHOLD
-        or product_confidence < CONFIDENCE_THRESHOLD
-    ):
-
-        return False, (
-            "The clothing category is uncertain. "
-            "Please upload clearer images."
-        )
-
-    # Check product against selected category.
-
-    expected_product = PRODUCT_CATEGORY_MAP[
-        selected_category
-    ]
-
-    if product_type != expected_product:
-
-        return False, (
-            f"You selected {selected_category}, but the "
-            f"uploaded product appears to be a "
-            f"{product_type.replace('_', ' ')}. "
-            "Please select the correct category."
-        )
-
-    # Separate garments require a person wearing separates.
-
-    if (
-        selected_category in ["Top", "Bottom"]
-        and person_type == "one_piece"
-    ):
-
-        return False, (
-            "Your model photo appears to show a one-piece outfit. "
-            "Please upload a model wearing separate top and bottom "
-            "clothing to try on a Top or Bottom."
-        )
-
-    return True, "Images are compatible."
-
-
-# ==================================================
-# 9. SAVE GENERATED IMAGE
-# ==================================================
-
-def save_generated_image(image):
-
-    filename = f"{uuid.uuid4().hex}.png"
-
-    destination = os.path.join(
-        GENERATED_FOLDER,
-        filename
-    )
-
-    if isinstance(image, Image.Image):
-
-        image.convert("RGB").save(destination, format="PNG")
-
-    elif isinstance(image, dict):
-
-        image_path = (
-            image.get("path")
-            or image.get("url")
-        )
-
-        if not image_path:
-            raise ModelError("Invalid generated image response.")
-
-        return save_generated_image(image_path)
-
-    elif isinstance(image, str):
-
-        if image.startswith(("https://", "http://")):
-
-            response = requests.get(
-                image,
-                timeout=60
+            raise ModelError(
+                "Gemini returned an empty analysis response."
             )
 
-            response.raise_for_status()
+        result = json.loads(response.text)
 
-            with open(destination, "wb") as file:
-                file.write(response.content)
+        required_fields = [
+            "person_outfit",
+            "garment_type",
+            "person_confidence",
+            "garment_confidence"
+        ]
 
-        elif os.path.isfile(image):
-
-            with Image.open(image) as generated:
-                generated.convert("RGB").save(
-                    destination,
-                    format="PNG"
+        for field in required_fields:
+            if field not in result:
+                raise ModelError(
+                    "Gemini returned incomplete image analysis."
                 )
 
-        else:
-
-            raise ModelError(
-                "Generated image file was not found."
-            )
-
-    else:
-
-        raise ModelError(
-            "Unsupported generated image format."
-        )
-
-    return f"/static/generated/{filename}"
-
-
-# ==================================================
-# 10. IDM-VTON: TOP AND ONE-PIECE
-# ==================================================
-
-def generate_with_idm(
-    person_path,
-    clothing_path,
-    category,
-    gender
-):
-
-    try:
-
-        client = Client(
-            IDM_SPACE_ID,
-            token=HF_TOKEN if HF_TOKEN else None
-        )
-
-        person_image_data = {
-            "background": handle_file(person_path),
-            "layers": [],
-            "composite": None
+        valid_person_types = {
+            "one_piece", "separates", "unclear"
         }
 
-        garment_description = CATEGORIES[category][gender]
+        valid_garment_types = {
+            "top", "bottom", "one_piece", "unclear"
+        }
 
-        result = client.predict(
+        if result["person_outfit"] not in valid_person_types:
+            raise ModelError("Invalid person outfit classification.")
 
-            person_image_data,
+        if result["garment_type"] not in valid_garment_types:
+            raise ModelError("Invalid product classification.")
 
-            handle_file(clothing_path),
-
-            garment_description,
-
-            True,       # Automatic mask
-
-            False,      # Automatic crop
-
-            30,         # Denoising steps
-
-            42,         # Seed
-
-            api_name="/tryon"
-        )
-
-        if not result or result[0] is None:
-
-            raise ModelError(
-                "IDM-VTON did not return a generated image."
-            )
-
-        generated_image = result[0]
-
-        result_url = save_generated_image(
-            generated_image
-        )
-
-        return result_url
+        return result
 
     except ModelError:
         raise
 
     except Exception as error:
-
-        print("IDM-VTON ERROR:", repr(error))
-
-        if "queue" in str(error).lower():
-
-            raise ModelError(
-                "IDM-VTON is busy. Please try again later."
-            )
+        logger.exception("GEMINI ANALYSIS ERROR")
 
         raise ModelError(
-            "IDM-VTON generation failed. Please try again."
+            f"Gemini analysis failed: {str(error)[:300]}"
         )
 
 
-# ==================================================
-# 11. LEFFA: BOTTOM
-# ==================================================
+# =========================================================
+# 6. COMPATIBILITY VALIDATION
+# =========================================================
 
-def generate_with_leffa(
-    person_path,
-    clothing_path
-):
+def check_compatibility(analysis, selected_category):
+
+    person_outfit = analysis["person_outfit"]
+    garment_type = analysis["garment_type"]
+
+    person_confidence = float(
+        analysis["person_confidence"]
+    )
+
+    garment_confidence = float(
+        analysis["garment_confidence"]
+    )
+
+    selected_category = CATEGORY_MAP.get(
+        selected_category.lower()
+    )
+
+    if not selected_category:
+        raise ValidationError(
+            "Please select a valid clothing category."
+        )
+
+    # Reject uncertain classifications.
+
+    confidence_threshold = 0.80
+
+    if person_outfit == "unclear":
+        raise ValidationError(
+            "We could not identify the person's current outfit. "
+            "Please upload a clearer full-body photo."
+        )
+
+    if garment_type == "unclear":
+        raise ValidationError(
+            "We could not identify the product garment. "
+            "Please upload a clearer product image."
+        )
+
+    if person_confidence < confidence_threshold:
+        raise ValidationError(
+            "The person's outfit could not be identified confidently. "
+            "Please upload another photo."
+        )
+
+    if garment_confidence < confidence_threshold:
+        raise ValidationError(
+            "The product category could not be identified confidently. "
+            "Please upload another product photo."
+        )
+
+    # Product must match selected category.
+
+    if garment_type != selected_category:
+        raise ValidationError(
+            f"You selected {selected_category.replace('_', ' ').title()}, "
+            f"but the uploaded product appears to be "
+            f"{garment_type.replace('_', ' ').title()}. "
+            "Please select the correct category or upload another product."
+        )
+
+    # A one-piece outfit cannot be used for separate top/bottom replacement.
+
+    if (
+        person_outfit == "one_piece"
+        and selected_category in ["top", "bottom"]
+    ):
+        raise ValidationError(
+            "The person appears to be wearing a one-piece outfit. "
+            "Please upload a person photo wearing separate top and "
+            "bottom clothing, or select One-piece."
+        )
+
+    return True
+
+
+# =========================================================
+# 7. IDM-VTON GENERATION
+# =========================================================
+
+def generate_with_idm(person_path, clothing_path, category):
 
     try:
+        logger.info("Starting IDM-VTON generation.")
 
-        endpoint = f"{LEFFA_SPACE_URL}/tryon"
-
-        person_mime = (
-            "image/png"
-            if person_path.lower().endswith(".png")
-            else "image/jpeg"
+        client = Client(
+            IDM_SPACE_ID,
+            hf_token=HF_TOKEN if HF_TOKEN else None
         )
 
-        clothing_mime = (
-            "image/png"
-            if clothing_path.lower().endswith(".png")
-            else "image/jpeg"
+        garment_description = {
+            "top": "A garment",
+            "one_piece": "A dress"
+        }.get(category, "A garment")
+
+        result = client.predict(
+            handle_file(str(person_path)),
+            handle_file(str(clothing_path)),
+            garment_description,
+            True,
+            False,
+            30,
+            42,
+            api_name="/tryon"
         )
+
+        if not result:
+            raise ModelError(
+                "IDM-VTON did not return an image."
+            )
+
+        # The public Space returns generated image first
+        # and mask image second.
+
+        generated_image = result[0]
+
+        if isinstance(generated_image, dict):
+            generated_image = (
+                generated_image.get("path")
+                or generated_image.get("url")
+            )
+
+        if not generated_image:
+            raise ModelError(
+                "IDM-VTON returned an invalid image."
+            )
+
+        output_image = Image.open(
+            generated_image
+        ).convert("RGB")
+
+        return output_image
+
+    except ModelError:
+        raise
+
+    except Exception as error:
+        logger.exception("IDM-VTON ERROR")
+
+        raise ModelError(
+            f"IDM-VTON generation failed: {str(error)[:300]}"
+        )
+
+
+# =========================================================
+# 8. LEFFA GENERATION
+# =========================================================
+
+def generate_with_leffa(person_path, clothing_path, category):
+
+    try:
+        logger.info("Starting Leffa generation.")
+
+        leffa_category = LEFFA_CATEGORY_MAP[category]
 
         with open(person_path, "rb") as person_file, \
              open(clothing_path, "rb") as clothing_file:
 
             files = {
-
                 "person_image": (
-                    os.path.basename(person_path),
+                    "person.jpg",
                     person_file,
-                    person_mime
+                    "image/jpeg"
                 ),
-
                 "garment_image": (
-                    os.path.basename(clothing_path),
+                    "garment.jpg",
                     clothing_file,
-                    clothing_mime
+                    "image/jpeg"
                 )
             }
 
             data = {
-
-                "category": "lower",
-
+                "category": leffa_category,
                 "garment_is_worn": "false",
-
-                "request_hash": uuid.uuid4().hex,
-
+                "request_hash": str(uuid.uuid4()),
                 "steps": "30",
-
                 "scale": "2.5",
-
                 "seed": "42"
             }
 
             response = requests.post(
-                endpoint,
+                f"{LEFFA_SPACE_URL}/tryon",
                 files=files,
                 data=data,
                 timeout=240
@@ -648,253 +486,291 @@ def generate_with_leffa(
         result = response.json()
 
         if not result.get("ok"):
-
             error_code = result.get(
                 "error_code",
                 "UNKNOWN"
             )
 
-            print("LEFFA ERROR:", result)
-
-            if error_code == "NO_PERSON_DETECTED":
-
-                raise ModelError(
-                    "Leffa could not detect a full-body person. "
-                    "Please upload a clearer full-body photo."
-                )
-
-            if error_code == "NO_GARMENT_FOUND":
-
-                raise ModelError(
-                    "Leffa could not identify the bottom garment. "
-                    "Please upload a clearer product image."
-                )
-
-            if error_code == "BAD_IMAGE":
-
-                raise ModelError(
-                    "Leffa rejected the uploaded image. "
-                    "Please upload a valid, clearer image."
-                )
-
-            if error_code == "INTERNAL":
-
-                raise ModelError(
-                    "Leffa is busy or its free GPU quota "
-                    "may have been exhausted."
-                )
+            error_message = result.get(
+                "message",
+                "Leffa could not generate the image."
+            )
 
             raise ModelError(
-                result.get(
-                    "message",
-                    "Leffa generation failed."
-                )
+                f"Leffa error ({error_code}): {error_message}"
             )
 
         image_data = result.get("image")
 
-        if not image_data or "," not in image_data:
-
+        if not image_data:
             raise ModelError(
-                "Leffa did not return a valid image."
+                "Leffa returned no generated image."
             )
 
-        image_base64 = image_data.split(",", 1)[1]
+        # Remove data URI prefix.
 
-        image_bytes = base64.b64decode(
-            image_base64,
-            validate=True
-        )
+        if "," in image_data:
+            image_data = image_data.split(",", 1)[1]
 
-        generated_image = Image.open(
-            BytesIO(image_bytes)
+        image_bytes = base64.b64decode(image_data)
+
+        output_image = Image.open(
+            io.BytesIO(image_bytes)
         ).convert("RGB")
 
-        return save_generated_image(
-            generated_image
-        )
+        return output_image
 
     except ModelError:
         raise
 
     except requests.exceptions.Timeout:
-
         raise ModelError(
             "Leffa took too long to respond. Please try again."
         )
 
     except Exception as error:
-
-        print("LEFFA ERROR:", repr(error))
+        logger.exception("LEFFA ERROR")
 
         raise ModelError(
-            "Leffa generation failed. Please try again later."
+            f"Leffa generation failed: {str(error)[:300]}"
         )
 
 
-# ==================================================
-# 12. MAIN VIRTUAL TRY-ON ROUTE
-# ==================================================
+# =========================================================
+# 9. SAVE GENERATED IMAGE
+# =========================================================
+
+def save_generated_image(image):
+
+    filename = f"{uuid.uuid4().hex}.jpg"
+
+    output_path = GENERATED_DIR / filename
+
+    image.save(
+        output_path,
+        format="JPEG",
+        quality=94
+    )
+
+    return filename
+
+
+# =========================================================
+# 10. MAIN PAGE
+# =========================================================
+
+@app.route("/")
+def home():
+
+    return render_template("virtual_try_on.html")
+
+
+# =========================================================
+# 11. VIRTUAL TRY-ON API
+# =========================================================
 
 @app.route("/api/try-on", methods=["POST"])
 def try_on():
 
-    person = request.files.get("person_photo")
-
-    clothing = request.files.get("clothing_photo")
-
-    category = request.form.get("category")
-
-    gender = request.form.get("gender")
-
-    if not person or not clothing:
-
-        return jsonify({
-            "success": False,
-            "error": "Please upload both images."
-        }), 400
-
-    if category not in CATEGORIES:
-
-        return jsonify({
-            "success": False,
-            "error": "Please select a valid clothing category."
-        }), 400
-
-    if gender not in ["Men", "Women"]:
-
-        return jsonify({
-            "success": False,
-            "error": "Please select Men or Women."
-        }), 400
-
-    if not GEMINI_API_KEY:
-
-        return jsonify({
-            "success": False,
-            "error": "Gemini API key is missing."
-        }), 500
-
-    person_path = None
-    clothing_path = None
-
     try:
 
-        # STEP 1: Save uploaded files.
+        # ---------------------------------------------
+        # Read frontend inputs
+        # ---------------------------------------------
 
-        person_path = save_uploaded_image(person)
+        person_file = request.files.get("person_photo")
+        clothing_file = request.files.get("clothing_photo")
 
-        clothing_path = save_uploaded_image(clothing)
+        category = request.form.get(
+            "category",
+            ""
+        ).strip()
 
-        # STEP 2: Analyze both images.
+        gender = request.form.get(
+            "gender",
+            ""
+        ).strip()
 
-        analysis = analyze_images(
-            person_path,
-            clothing_path,
-            category
-        )
+        if not person_file or not clothing_file:
+            raise ValidationError(
+                "Please upload both person and clothing images."
+            )
 
-        # STEP 3: Validate compatibility.
+        if not category:
+            raise ValidationError(
+                "Please select a clothing category."
+            )
 
-        compatible, message = check_compatibility(
-            analysis,
-            category
-        )
+        if category.lower() not in CATEGORY_MAP:
+            raise ValidationError(
+                "Invalid clothing category selected."
+            )
 
-        if not compatible:
+        # Gender is accepted from the existing frontend.
+        # It is not currently used for model routing.
+
+        # ---------------------------------------------
+        # Validate and prepare images
+        # ---------------------------------------------
+
+        person_image, person_bytes = read_image(person_file)
+
+        clothing_image, clothing_bytes = read_image(clothing_file)
+
+        # ---------------------------------------------
+        # Save temporary images
+        # ---------------------------------------------
+
+        request_id = uuid.uuid4().hex
+
+        person_path = BASE_DIR / f"person_{request_id}.jpg"
+        clothing_path = BASE_DIR / f"clothing_{request_id}.jpg"
+
+        person_image.save(person_path, format="JPEG")
+        clothing_image.save(clothing_path, format="JPEG")
+
+        try:
+
+            # -----------------------------------------
+            # Gemini image analysis
+            # -----------------------------------------
+
+            logger.info("Starting Gemini image analysis.")
+
+            analysis = analyze_images(
+                person_bytes,
+                clothing_bytes
+            )
+
+            logger.info(
+                "Image analysis result: %s",
+                analysis
+            )
+
+            # -----------------------------------------
+            # Compatibility validation
+            # -----------------------------------------
+
+            check_compatibility(
+                analysis,
+                category
+            )
+
+            normalized_category = CATEGORY_MAP[
+                category.lower()
+            ]
+
+            # -----------------------------------------
+            # Route to selected model
+            # -----------------------------------------
+
+            if normalized_category == "bottom":
+
+                generated_image = generate_with_leffa(
+                    person_path,
+                    clothing_path,
+                    normalized_category
+                )
+
+            else:
+
+                generated_image = generate_with_idm(
+                    person_path,
+                    clothing_path,
+                    normalized_category
+                )
+
+            # -----------------------------------------
+            # Save result
+            # -----------------------------------------
+
+            filename = save_generated_image(
+                generated_image
+            )
+
+            result_url = url_for(
+                "static",
+                filename=f"generated/{filename}"
+            )
+
+            logger.info(
+                "Try-on completed successfully: %s",
+                filename
+            )
 
             return jsonify({
-                "success": False,
-                "error": message
-            }), 400
+                "success": True,
+                "result_url": result_url,
+                "error": None
+            })
 
-        # STEP 4: Route to the correct model.
+        finally:
 
-        if category in ["Top", "One-piece"]:
+            # Remove temporary uploaded images.
 
-            print("MODEL SELECTED: IDM-VTON")
+            if person_path.exists():
+                person_path.unlink()
 
-            result_url = generate_with_idm(
-                person_path,
-                clothing_path,
-                category,
-                gender
-            )
-
-            model_used = "IDM-VTON"
-
-        elif category == "Bottom":
-
-            print("MODEL SELECTED: LEFFA")
-
-            result_url = generate_with_leffa(
-                person_path,
-                clothing_path
-            )
-
-            model_used = "Leffa"
-
-        else:
-
-            raise ModelError(
-                "Unsupported clothing category."
-            )
-
-        # STEP 5: Return the generated image.
-
-        return jsonify({
-            "success": True,
-            "result_url": result_url,
-            "model": model_used
-        })
-
-    except ValueError as error:
-
-        return jsonify({
-            "success": False,
-            "error": str(error)
-        }), 400
+            if clothing_path.exists():
+                clothing_path.unlink()
 
     except ValidationError as error:
 
         return jsonify({
             "success": False,
+            "result_url": None,
             "error": str(error)
-        }), 503
+        }), 400
 
     except ModelError as error:
 
+        logger.error("MODEL ERROR: %s", error)
+
         return jsonify({
             "success": False,
+            "result_url": None,
             "error": str(error)
-        }), 503
+        }), 500
 
     except Exception as error:
 
-        print("VIRTUAL TRY-ON ERROR:", repr(error))
+        logger.exception("UNEXPECTED API ERROR")
 
         return jsonify({
             "success": False,
-            "error": "Something went wrong. Please try again."
+            "result_url": None,
+            "error": f"Unexpected error: {str(error)[:300]}"
         }), 500
 
-    finally:
 
-        # STEP 6: Remove temporary uploads.
+# =========================================================
+# 12. HEALTH CHECK
+# =========================================================
 
-        for path in [person_path, clothing_path]:
+@app.route("/health")
+def health():
 
-            if path and os.path.exists(path):
-                os.remove(path)
+    return jsonify({
+        "status": "running",
+        "gemini_configured": bool(GEMINI_API_KEY),
+        "gemini_model": GEMINI_MODEL,
+        "idm_space": IDM_SPACE_ID,
+        "leffa_space": LEFFA_SPACE_URL
+    })
 
 
-# ==================================================
+# =========================================================
 # 13. RUN APPLICATION
-# ==================================================
+# =========================================================
 
 if __name__ == "__main__":
 
-    app.run(debug=True)
+    app.run(
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", 5000)),
+        debug=False
+    )
+
 
 
 
