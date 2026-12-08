@@ -447,7 +447,7 @@ def generate_with_idm(person_path, clothing_path, category):
 
         client = Client(
             IDM_SPACE_ID,
-            hf_token=HF_TOKEN if HF_TOKEN else None,
+            token=HF_TOKEN if HF_TOKEN else None,
             verbose=False
         )
 
