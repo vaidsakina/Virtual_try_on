@@ -2,5 +2,6 @@ Flask
 gunicorn
 python-dotenv
 Pillow
+requests
 gradio_client
 google-genai
